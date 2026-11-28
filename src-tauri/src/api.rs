@@ -154,6 +154,14 @@ async fn route(srv: &Arc<ApiServer>, req: Request) -> (u16, String, Vec<u8>) {
         };
         return file_resp(&p, ct);
     }
+    // 根路径下的静态文件（favicon.ico、hls.min.js 等）
+    if req.path == "/favicon.ico" || req.path == "/hls.min.js" {
+        let name = req.path.trim_start_matches('/');
+        let p = srv.ui_dir.join(name);
+        let ct = if name.ends_with(".ico") { "image/x-icon" }
+                 else { "application/javascript; charset=utf-8" };
+        return file_resp(&p, ct);
+    }
 
     // /stream/{token}/index.m3u8 与 /stream/{token}/p/{b64}
     if let Some(rest) = req.path.strip_prefix("/stream/") {
