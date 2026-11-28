@@ -2,9 +2,9 @@
 
 [![Release](https://img.shields.io/github/v/release/Yan-W-u/missav-tauri?label=%E4%B8%8B%E8%BD%BD)](https://github.com/Yan-W-u/missav-tauri/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Android-lightgrey)]()
+[![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)]()
 
-一个用 **Rust + Tauri 2** 写的视频下载与在线观看客户端，带 Windows 桌面版和 Android 版。
+一个用 **Rust + Tauri 2** 写的 Windows 桌面视频下载与在线观看客户端。
 
 界面是原生的 HTML/CSS/JS，后端是 Rust，打包体积小、启动快、不需要装 Python 或 Node 运行时。
 
@@ -18,12 +18,11 @@
 
 解压后双击 `MissAV下载器.exe`。同目录下必须保留 `ui/` 文件夹，否则界面白屏。
 
-| 平台 | 文件 | 大小 |
-| --- | --- | --- |
-| Windows | `MissAV-Downloader-Windows.zip` | 2.6 MB |
-| Android | 见 Releases 里的 `*-arm64.apk` | 9.1 MB |
-
-Android 版目前只支持 CDN 直连下载，站点搜索和详情不可用（原因见下方「已知限制」）。
+```
+MissAV-Downloader-Windows.zip   2.6 MB
+├── MissAV下载器.exe            5.3 MB
+└── ui/                         0.6 MB
+```
 
 ---
 
@@ -43,7 +42,7 @@ Android 版目前只支持 CDN 直连下载，站点搜索和详情不可用（�
 
 ## 已知限制
 
-**Android 版站点功能不可用。** Android 系统没有 curl，而站点在 Cloudflare 后面会对 Rust 客户端的 TLS 请求返回 JS 挑战页。带完整 Chrome UA、关掉 HTTP/2、换代理方式都试过，无效；桌面端能通是因为有系统 curl 兜底。手机端因此只保留 CDN 直连下载分片的能力。
+**仅支持 Windows。** 早期做过 Android 版，但站点在 Cloudflare 后面会对 Rust 客户端的 TLS 请求返回 JS 挑战页，而 Android 系统没有 curl 可作后备通道，站点功能无法使用。相关代码已移除。
 
 **ffmpeg 不是必装但强烈建议。** 没有它只能输出 `.ts`（能播，但不能拖进度条）。程序按「同目录 → `FFMPEG` 环境变量 → PATH → 常见安装位置」的顺序查找。
 
@@ -61,15 +60,9 @@ Android 版目前只支持 CDN 直连下载，站点搜索和详情不可用（�
 
 首次启动会在 `下载/MissAV` 建输出目录，可在界面里改。
 
-### Android
-
-安装 `*-arm64.apk`（arm64-v8a，覆盖绝大多数现代机型）。需要允许「安装未知来源应用」。
-
-自签证书，仅供自己安装；上架应用商店才需要正式签名。
-
 ### 关于代理
 
-程序会自动探测本地代理（Windows 读系统代理设置，Android 读系统代理配置），也可以手动指定。
+程序会自动探测本地代理（读 Windows 系统代理设置），也可以手动指定。
 
 数据链路是分层的，**站点页需要代理，CDN 通常直连更快**：
 
@@ -93,14 +86,12 @@ src-tauri/src/
 ├── site.rs     站点解析：列表/详情、播放源分级提取、JS packer 解包
 ├── api.rs      本地 HTTP 服务 + m3u8 反向代理 + 静态资源
 ├── tasks.rs    任务队列、进度上报、历史与收藏持久化
-├── lib.rs      桌面与移动端共用入口、IPC 命令
-└── main.rs     桌面可执行入口（转发到 lib）
+├── lib.rs      应用入口、IPC 命令
+└── main.rs     可执行入口（转发到 lib）
 ```
 
-**桌面端**起一个本地 HTTP 服务（绑定 `0.0.0.0`），窗口加载 `http://127.0.0.1:<port>`。
-好处是：手机在同一局域网扫码即可访问同一套界面，前端代码只有一份。
-
-**Android 端**没有本地 HTTP 服务的位置，改为走 Tauri `invoke` 命令。前端有一层适配层，同一份 `index.html` 在两种环境下都能跑。
+程序启动时先起一个本地 HTTP 服务，窗口加载 `http://127.0.0.1:<port>`，前端用普通 `fetch` 调接口。
+这样播放页的反向代理（`/stream/...`）才能工作 —— 浏览器无法给 `<video>` 或 hls.js 的请求设 Referer。
 
 ### 几个踩过的坑
 
@@ -128,38 +119,22 @@ src-tauri/src/
 
 ### 依赖
 
-- Rust 1.77+（含对应平台 target）
-- Windows 需要 MSVC 工具链；Android 需要 JDK 17+、Android SDK、NDK
-- 桌面打包用 `cargo tauri`（`cargo install tauri-cli --version "^2.0"`）
+- Rust 1.77+（MSVC 工具链）
+- 打包用 `cargo tauri`（`cargo install tauri-cli --version "^2.0"`）
 
-### 桌面
+### 构建
 
 ```bash
 cargo tauri build --no-bundle
-# 产物: src-tauri/target/release/<name>.exe，需与 ui/ 放在一起
+# 产物: src-tauri/target/release/missav.exe，需与 ui/ 放在一起
 ```
 
-### Android
+发布用的 zip 结构：
 
-```bash
-cargo tauri android init      # 首次，生成 gen/android 工程
-cargo tauri android build --target aarch64 --apk
 ```
-
-**Android 构建的三个常见坑：**
-
-**Gradle 下载慢。** 用国内镜像下载 `gradle-x.x-bin.zip`，解压到 `~/.gradle/wrapper/dists/<版本>/<hash>/`。
-
-**项目路径含中文**会被 Android Gradle 插件拒绝。两种解法：放到纯 ASCII 路径，或用 junction 映射过去并加 `android.overridePathCheck=true` 到 `gradle.properties`。
-
-**Windows 非开发者模式下没有符号链接权限**，而 Tauri 用 symlink 把 `.so` 放进 `jniLibs`，会失败。绕过方式：先编译 Rust 拿到 `.so`，手动复制到 `jniLibs/<abi>/`，再用 `-x rustBuild<Abi>Release` 跳过该任务直接打包。
-
-```bash
-# 手动放 .so 后
-cd src-tauri/gen/android
-./gradlew assembleArm64Release -x rustBuildArm64Release
+MissAV下载器.exe     ← target/release/missav.exe 改名
+ui/                  ← 整个 ui 目录
 ```
-
 签名用自己生成的 keystore，密码自己保管，**不要提交到仓库**。
 
 ---

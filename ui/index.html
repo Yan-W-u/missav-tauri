@@ -5,11 +5,7 @@
 <!-- 手机端:viewport-fit=cover 让刘海屏可用;user-scalable=no 避免双击缩放 -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="MissAV">
-<meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%23e5484d'/%3E%3C/svg%3E">
 <title>MissAV 下载器</title>
@@ -440,29 +436,8 @@
 
   /* (播放器已独立成 static/player.html，主界面不再需要播放器样式) */
 
-  /* 手机访问弹窗 */
-  .phq{margin:4px auto 0;width:180px;height:180px;border-radius:10px;
-       background:#fff;padding:10px;display:block}
-  .phurl{font-family:ui-monospace,Consolas,monospace;font-size:14px;font-weight:700;
-         color:var(--acc2);text-align:center;padding:10px;border-radius:8px;
-         background:var(--bg3);border:1px solid var(--line);word-break:break-all;
-         cursor:pointer;user-select:all}
   .phnote{font-size:12px;line-height:1.75;color:var(--fg3)}
   .phnote b{color:var(--fg2)}
-  .phsteps{counter-reset:s;padding-left:0;list-style:none;margin:0}
-  .phsteps li{counter-increment:s;position:relative;padding-left:24px;
-               margin-bottom:7px;font-size:12.5px;line-height:1.6;color:var(--fg2)}
-  .phsteps li::before{content:counter(s);position:absolute;left:0;top:1px;
-                      width:16px;height:16px;border-radius:50%;background:var(--acc);
-                      color:#fff;font-size:10.5px;font-weight:700;text-align:center;
-                      line-height:16px}
-
-  .fwbox{
-    margin:2px 0 4px;padding:10px 12px;border-radius:9px;font-size:12px;
-    line-height:1.65;background:rgba(210,153,34,.10);
-    border:1px solid rgba(210,153,34,.42);color:#d0b76a;
-  }
-  .fwbox b{color:#f0d78a}
 
   /* 手机端才显示的"收起"按钮 */
   .panelClose{display:none;background:var(--bg3);border:1px solid var(--line);
@@ -624,10 +599,6 @@
     <svg viewBox="0 0 24 24" style="width:15px;height:15px;fill:currentColor"><path d="M19 13v6H5v-6H3v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6h-2zM11 3v11.17L8.41 11.58 7 13l5 5 5-5-1.41-1.41L13 14.17V3h-2z"/></svg>
     导入链接
   </button>
-  <button class="btn" id="btnPhone" title="用手机访问这个界面">
-    <svg viewBox="0 0 24 24" style="width:15px;height:15px;fill:currentColor"><path d="M17 1H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm0 18H7V5h10v14z"/></svg>
-    手机
-  </button>
 </div>
 
 <main>
@@ -676,20 +647,7 @@
     </div>
   </aside>
 </main>
-
-<!-- 手机访问 -->
-<div id="phoneModal" class="modal">
-  <div class="mbox" style="width:min(460px,94vw)">
-    <div class="mhead">
-      <span>用手机访问</span>
-      <button class="btn sm" id="phClose">✕</button>
-    </div>
-    <div class="mbody" id="phBody">
-      <div style="text-align:center;padding:20px"><span class="loading"></span> 读取地址…</div>
-    </div>
-  </div>
-</div>
-
+ 
 <!-- 导入外部链接 -->
 <div id="impModal" class="modal">
   <div class="mbox" style="width:min(620px,94vw)">
@@ -791,100 +749,10 @@ function escText(s){
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/* ── 通信层适配 ──────────────────────────────────────────────
-   三种运行环境：
-     1. 桌面版（Tauri + 本地 HTTP 服务）—— 直接 fetch
-     2. 安卓版（Tauri，无本地 HTTP）—— 走 invoke 命令
-     3. 手机浏览器扫码（Python 后端）—— 直接 fetch
-
-   为什么不统一走 invoke：桌面版有一个真正的本地 HTTP 服务，
-   前端用 fetch 最直接，而且播放页的反向代理（/stream/...）必须是 HTTP。
-
-   安卓上没有"本地 HTTP 服务"的位置，所以这里把 /api/* 翻译成 invoke。 */
-const IS_TAURI = typeof window.__TAURI__ !== 'undefined'
-              || typeof window.__TAURI_INTERNALS__ !== 'undefined';
-
-/* /api/xxx?k=v -> {cmd: 'cmd_xxx', args: {k: v}} */
-function tauriRoute(path){
-  const [p, qs] = String(path).split('?');
-  const q = {};
-  if (qs){
-    for (const kv of qs.split('&')){
-      if (!kv) continue;
-      const i = kv.indexOf('=');
-      const k = decodeURIComponent(i < 0 ? kv : kv.slice(0, i));
-      const v = decodeURIComponent(i < 0 ? '' : kv.slice(i + 1));
-      q[k] = v;
-    }
-  }
-  const name = p.replace(/^\/api\//, '').replace(/\//g, '_');
-
-  // 逐个映射：参数名要和 Rust 侧 #[tauri::command] 的签名一致
-  switch (name){
-    case 'env':            return {cmd:'cmd_env', args:{}};
-    case 'connectivity':   return {cmd:'cmd_connectivity', args:{}};
-    case 'proxy_status':   return {cmd:'cmd_proxy_status', args:{}};
-    case 'proxy_detect':   return {cmd:'cmd_proxy_detect', args:{}};
-    case 'proxy':          return {cmd:'cmd_proxy_detect', args:{}};
-    case 'genres':         return {cmd:'cmd_genres', args:{}};
-    case 'search':         return {cmd:'cmd_search', args:{q:q.q||'', page:+q.page||1}};
-    case 'section':        return {cmd:'cmd_section', args:{name:q.name||'', page:+q.page||1}};
-    case 'genre':          return {cmd:'cmd_genre', args:{tag:q.tag||'', page:+q.page||1}};
-    case 'genre_multi':    return {cmd:'cmd_genre_multi',
-                                   args:{tags:(q.tags||'').split(',').filter(Boolean),
-                                         mode:q.mode||'', page:+q.page||1}};
-    case 'detail':
-    case 'probe':          return {cmd:'cmd_detail', args:{id:q.url||q.id||''}};
-    case 'tasks':          return {cmd:'cmd_tasks', args:{}};
-    case 'history':        return {cmd:'cmd_history', args:{}};
-    case 'favorites':      return {cmd:'cmd_favorites', args:{}};
-    case 'import_check':   return {cmd:'cmd_import_check', args:{urls:q.urls||q.url||''}};
-    case 'import_probe':   return {cmd:'cmd_stream_url', args:{url:q.url||'', referer:''}};
-    case 'stream':         return {cmd:'cmd_stream_url', args:{url:q.url||'', referer:q.referer||''}};
-    case 'lan':            return {cmd:'cmd_lan', args:{}};
-    default:               return null;
-  }
-}
-
-/* POST 路由映射（方法名不带 query） */
-function tauriPostRoute(path, body){
-  const name = String(path).replace(/^\/api\//, '').replace(/\//g, '_');
-  const b = body || {};
-  switch (name){
-    case 'download':        return {cmd:'cmd_download', args:{
-                              url:b.url||b.id||'', out_dir:b.out_dir||'',
-                              quality:b.quality||'best', threads:+b.threads||16,
-                              title:b.title||'', slug:b.slug||''}};
-    case 'task_cancel':     return {cmd:'cmd_task_cancel', args:{id:b.id||''}};
-    case 'favorite_toggle': return {cmd:'cmd_fav_toggle', args:{
-                              slug:b.slug||'', title:b.title||'',
-                              url:b.url||'', cover:b.cover||''}};
-    default:                return null;
-  }
-}
-
+/* ── 通信层 ──────────────────────────────────────────────────
+   桌面版内置一个本地 HTTP 服务，窗口加载的就是它的地址，
+   所以这里统一用 fetch。播放页的反向代理（/stream/...）也必须是 HTTP。 */
 async function api(path, opt){
-  // 安卓版：翻译成 invoke
-  if (IS_TAURI && !window.__MISSAV_HTTP__){
-    const invoke = window.__TAURI__.core.invoke;
-    let route;
-    if (opt && opt.method === 'POST'){
-      let body = {};
-      try { body = JSON.parse(opt.body || '{}'); } catch(e){}
-      route = tauriPostRoute(path, body);
-    } else {
-      route = tauriRoute(path);
-    }
-    if (!route){
-      throw new Error('该功能在手机上暂不支持: ' + path);
-    }
-    const j = await invoke(route.cmd, route.args);
-    if (!j) throw new Error('命令没有返回');
-    if (!j.ok) throw new Error(j.error || '请求失败');
-    return j;
-  }
-
-  // 桌面 / 浏览器：走 HTTP
   const r = await fetch(path, opt);
   let j;
   try { j = await r.json(); } catch(e){ throw new Error('返回不是 JSON'); }
@@ -2458,71 +2326,6 @@ async function downloadExternal(it){
   }
 }
 
-/* ---------------- 手机访问 ---------------- */
-async function openPhone(){
-  $('#phoneModal').classList.add('open');
-  const body = $('#phBody');
-  body.innerHTML = '<div style="text-align:center;padding:20px"><span class="loading"></span> 读取地址…</div>';
-  try{
-    const j = await api('/api/lan');
-    renderPhone(j);
-  }catch(e){
-    body.innerHTML = `<div class="mmeta" style="color:#ff6b70">读取失败：${escText(e.message)}</div>`;
-  }
-}
-
-function renderPhone(j){
-  const urls = j.urls || [];
-  const body = $('#phBody');
-  if (!j.enabled || !urls.length){
-    body.innerHTML = `
-      <div class="phnote">
-        <b style="color:#ffbe3d">局域网访问未开启</b><br>
-        当前服务只监听本机(127.0.0.1)，手机连不上。<br>
-        请用 <b>--lan</b> 参数启动，或直接双击打包好的 exe（默认已开启）。
-      </div>`;
-    return;
-  }
-  const main = urls[0];
-  // 防火墙没放行时,手机一定连不上 —— 必须先解决这个,否则用户会一直转圈
-  const fwWarn = (j.fw_rule === false) ? `
-    <div class="fwbox">
-      <b>⚠ 可能被 Windows 防火墙拦着</b><br>
-      首次启动时如果没点「允许访问」，手机就连不上。点下面按钮生成放行脚本，
-      然后<b>右键「以管理员身份运行」</b>一次即可。
-      <div style="margin-top:8px">
-        <button class="btn sm" id="phFix">生成放行脚本</button>
-      </div>
-    </div>` : '';
-
-  body.innerHTML = `
-    ${j.qr ? `<img class="phq" src="${escAttr(j.qr)}" alt="扫码访问">` : ''}
-    <div class="phurl" id="phUrl">${escText(main)}</div>
-    <div class="phnote" style="text-align:center;margin-top:-4px">
-      手机和电脑连同一个 WiFi，扫码或输入上面地址
-    </div>
-    ${fwWarn}
-    <div class="msect">装到手机主屏幕（像 App 一样用）</div>
-    <ol class="phsteps">
-      <li><b>Android / Chrome</b>：打开上面地址 → 右上菜单 →「添加到主屏幕」</li>
-      <li><b>iPhone / Safari</b>：打开 → 底部「分享」→「添加到主屏幕」</li>
-      <li>之后从桌面图标直接打开，全屏无地址栏</li>
-    </ol>
-    <div class="phnote" style="margin-top:6px">
-      说明：手机只是<b>操作界面</b>，搜索/解析/下载都在电脑上跑，
-      文件也保存在电脑里。电脑上的这个程序需要保持运行。
-    </div>`;
-  const u = $('#phUrl');
-  if (u) u.onclick = () => copyText(main);
-  const fx = $('#phFix');
-  if (fx) fx.onclick = async () => {
-    try{
-      const r = await api('/api/lan/fix');
-      toast('已生成放行脚本，请到文件管理器右键「以管理员身份运行」', 'ok');
-    }catch(e){ toast('生成失败: ' + e.message, 'err'); }
-  };
-}
-
 /* ---------------- 事件 ---------------- */
 $('#btnSearch').onclick = () => doSearch(1);
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(1); });
@@ -2531,7 +2334,6 @@ $('#mClose').onclick = closeInfo;
 $('#infoModal').onclick = (e) => { if (e.target.id === 'infoModal') closeInfo(); };
 const pc = $('#panelClose');
 if (pc) pc.onclick = closePanel;
-$('#btnPhone').onclick = openPhone;
 $('#btnImport').onclick = openImport;
 $('#impClose').onclick = closeImport;
 $('#impModal').onclick = (e) => { if (e.target.id === 'impModal') closeImport(); };
@@ -2540,10 +2342,6 @@ $('#impClear').onclick = () => {
   $('#impText').value = ''; IMP_ITEMS = [];
   $('#impList').innerHTML = ''; $('#impSum').textContent = '';
   $('#impText').focus();
-};
-$('#phClose').onclick = () => $('#phoneModal').classList.remove('open');
-$('#phoneModal').onclick = (e) => {
-  if (e.target.id === 'phoneModal') $('#phoneModal').classList.remove('open');
 };
 
 // 分区按钮
@@ -2608,13 +2406,6 @@ window.addEventListener('pywebviewready', () => {
   const b = $('#btnPick');
   if (b) { b.title = '用系统对话框选择文件夹（原生）'; b.classList.add('native'); }
 });
-
-// 注册 service worker:让手机"添加到主屏幕"后能像 App 一样启动
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  });
-}
 
 loadEnv();
 // 通路检测放到首屏之后异步跑(它是纯展示信息,不能拖慢页面加载)

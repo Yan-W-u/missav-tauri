@@ -302,7 +302,7 @@ impl Fetcher {
 }
 
 /// 找系统里的 curl（Cloudflare 挑战的后备通道用）。
-/// Windows 10 1803+ 自带，路径固定；Android 一般没有。
+/// Windows 10 1803+ 自带，路径固定在 System32。
 pub fn find_curl() -> Option<std::path::PathBuf> {
     let name = if cfg!(windows) { "curl.exe" } else { "curl" };
     #[cfg(windows)]
@@ -483,18 +483,9 @@ pub async fn detect_proxy() -> Option<String> {
     for port in PROXY_PORTS {
         candidates.push(format!("http://127.0.0.1:{port}"));
     }
-    // 3) 模拟器/手机：宿主机的代理端口。
-    //    Android 模拟器里 10.0.2.2 就是宿主机；主机若开了代理，
-    //    从这里能连上。不加这一段的话模拟器里永远探测不到代理。
-    #[cfg(target_os = "android")]
-    for host in ["10.0.2.2", "10.0.3.2"] {
-        for port in PROXY_PORTS {
-            candidates.push(format!("http://{host}:{port}"));
-        }
-        // 用户手动做端口转发时常用的端口
-        for port in [18080u16, 18081, 28080] {
-            candidates.push(format!("http://{host}:{port}"));
-        }
+    // 3) 常见端口（本机回环）
+    for port in PROXY_PORTS {
+        candidates.push(format!("http://127.0.0.1:{port}"));
     }
 
     let mut found: Option<String> = None;
@@ -579,14 +570,7 @@ fn read_system_proxy() -> Option<String> {
     }
     #[cfg(not(windows))]
     {
-        // 1) 先读系统代理设置。Android 上没有"环境变量代理"这种东西，
-        //    系统代理存在 Settings.Global.http_proxy（就是设置里那个）。
-        //    不读它的话，模拟器/手机上配了代理 App 也发现不了，
-        //    所有请求都走直连然后超时 —— 实测就是这个症状。
-        if let Some(p) = android_http_proxy() {
-            return Some(p);
-        }
-        // 2) 退回环境变量（macOS / Linux 上有效）
+        // 非 Windows 平台：退回环境变量
         for k in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
             if let Ok(v) = std::env::var(k) {
                 if !v.trim().is_empty() {
@@ -596,115 +580,6 @@ fn read_system_proxy() -> Option<String> {
         }
         None
     }
-}
-
-/// 读 Android 的全局 HTTP 代理设置。
-///
-/// 实现方式：系统代理存在 `Settings.Global.http_proxy`，普通 App 没有
-/// 直接读 settings 的权限，但通过 Java 层可以读到。这里走 JNI。
-///
-/// 为什么值得这么麻烦：用户配了代理 App 却探测不到，表现就是
-/// 「明明代理开着，App 说站点不可达」，排查成本极高。
-#[cfg(target_os = "android")]
-fn android_http_proxy() -> Option<String> {
-    // 1) 环境变量（部分 ROM 会写）
-    for k in ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"] {
-        if let Ok(v) = std::env::var(k) {
-            let t = v.trim();
-            if !t.is_empty() && t.contains(':') {
-                return Some(if t.starts_with("http://") {
-                    t.to_string()
-                } else {
-                    format!("http://{t}")
-                });
-            }
-        }
-    }
-    // 2) JNI 读 Settings.Global.http_proxy
-    let r = jni_read_android_proxy();
-    eprintln!("[proxy] jni_read_android_proxy() = {r:?}");
-    r
-}
-
-/// 通过 JNI 读 Android 系统代理设置。
-#[cfg(target_os = "android")]
-fn jni_read_android_proxy() -> Option<String> {
-    use jni::objects::{JObject, JString, JValue};
-
-    let vm_ptr = unsafe { ndk_context::android_context().vm() };
-    if vm_ptr.is_null() {
-        eprintln!("[jni] vm_ptr 是 null（ndk-context 未初始化）");
-        return None;
-    }
-    let vm = match unsafe { jni::JavaVM::from_raw(vm_ptr as *mut jni::sys::JavaVM) } {
-        Ok(v) => v,
-        Err(e) => { eprintln!("[jni] JavaVM::from_raw 失败: {e}"); return None; }
-    };
-    let mut env = match vm.attach_current_thread() {
-        Ok(e) => e,
-        Err(e) => { eprintln!("[jni] attach_current_thread 失败: {e}"); return None; }
-    };
-
-    // ActivityThread.currentActivityThread().getApplication()
-    let at = match env.find_class("android/app/ActivityThread") {
-        Ok(c) => c,
-        Err(e) => { eprintln!("[jni] find ActivityThread 失败: {e}"); return None; }
-    };
-    let cur = match env.call_static_method(&at, "currentActivityThread",
-            "()Landroid/app/ActivityThread;", &[]).ok().and_then(|v| v.l().ok()) {
-        Some(o) => o,
-        None => { eprintln!("[jni] currentActivityThread() 调用失败"); return None; }
-    };
-    let app = match env.call_method(&cur, "getApplication",
-            "()Landroid/app/Application;", &[]).ok().and_then(|v| v.l().ok()) {
-        Some(o) => o,
-        None => { eprintln!("[jni] getApplication() 调用失败"); return None; }
-    };
-    if app.is_null() {
-        eprintln!("[jni] getApplication() 返回 null（Application 还没起来？）");
-        return None;
-    }
-
-    let sg = match env.find_class("android/provider/Settings$Global") {
-        Ok(c) => c,
-        Err(e) => { eprintln!("[jni] find Settings$Global 失败: {e}"); return None; }
-    };
-    let resolver = match env.call_method(&app, "getContentResolver",
-            "()Landroid/content/ContentResolver;", &[]).ok().and_then(|v| v.l().ok()) {
-        Some(o) => o,
-        None => { eprintln!("[jni] getContentResolver() 失败"); return None; }
-    };
-    let key = match env.new_string("http_proxy") {
-        Ok(k) => JObject::from(k),
-        Err(e) => { eprintln!("[jni] new_string 失败: {e}"); return None; }
-    };
-    let val = match env.call_static_method(&sg, "getString",
-            "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;",
-            &[JValue::Object(&resolver), JValue::Object(&key)])
-            .ok().and_then(|v| v.l().ok()) {
-        Some(o) => o,
-        None => { eprintln!("[jni] Settings.Global.getString 调用失败"); return None; }
-    };
-    if val.is_null() {
-        eprintln!("[jni] Settings.Global.getString(http_proxy) 返回 null");
-        return None;
-    }
-    let s: String = match env.get_string(&JString::from(val)) {
-        Ok(v) => v.into(),
-        Err(e) => { eprintln!("[jni] get_string 失败: {e}"); return None; }
-    };
-    let s = s.trim();
-    eprintln!("[jni] 读到系统代理原值: {s:?}");
-    // 系统里可能存成 ":0" 表示清空
-    if s.is_empty() || s == ":0" {
-        return None;
-    }
-    Some(if s.starts_with("http://") { s.to_string() } else { format!("http://{s}") })
-}
-
-#[cfg(all(not(windows), not(target_os = "android")))]
-fn android_http_proxy() -> Option<String> {
-    None
 }
 
 async fn port_open(port: u16) -> bool {

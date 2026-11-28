@@ -16,7 +16,6 @@ mod tasks;
 
 use std::sync::Arc;
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state = tasks::AppState::new();
 
@@ -45,12 +44,11 @@ pub fn run() {
             cmd_env, cmd_search, cmd_section, cmd_genre, cmd_genre_multi,
             cmd_genres, cmd_detail, cmd_download, cmd_tasks, cmd_task_cancel,
             cmd_history, cmd_favorites, cmd_fav_toggle, cmd_import_check,
-            cmd_stream_url, cmd_lan, cmd_set_proxy, cmd_pick_folder,
+            cmd_stream_url, cmd_set_proxy, cmd_pick_folder,
             cmd_connectivity, cmd_proxy_status, cmd_proxy_detect,
         ]);
 
-    // 桌面端：先起 HTTP 服务，再让窗口加载它
-    #[cfg(desktop)]
+    // 先起本地 HTTP 服务，再让窗口加载它
     {
         let ui_dir = resolve_ui_dir();
         let port = tauri::async_runtime::block_on(async {
@@ -64,10 +62,7 @@ pub fn run() {
             }
         };
         println!("MissAV 本地服务已启动: http://127.0.0.1:{port}");
-        for ip in api::lan_ips() {
-            println!("手机可访问: http://{ip}:{port}/");
-        }
-        // 桌面端让窗口直接加载本地服务地址，前端据此走 fetch 而不是 invoke
+        // 窗口直接加载本地服务地址，前端据此走 fetch
         let app = builder.build(tauri::generate_context!())
             .expect("构建 Tauri 应用失败");
         {
@@ -78,13 +73,6 @@ pub fn run() {
             }
         }
         let _ = app.run(|_app, _ev| {});
-        return;
-    }
-
-    #[cfg(mobile)]
-    {
-        builder.run(tauri::generate_context!())
-            .expect("Tauri 移动端启动失败");
     }
 }
 
@@ -331,11 +319,6 @@ async fn cmd_stream_url(st: State<'_, Arc<tasks::AppState>>, url: String,
     Ok(api::stream_url_pub(&st, &url, &referer).await)
 }
 
-#[tauri::command]
-async fn cmd_lan() -> Result<Value, String> {
-    Ok(json!({"ok": true, "ips": api::lan_ips()}))
-}
-
 /// 连通性检测：站点 / CDN 各自可达与否。
 /// 移动端没有本地 HTTP 服务，前端改用这个命令拿同样的结论。
 #[tauri::command]
@@ -391,29 +374,17 @@ async fn cmd_proxy_detect(st: State<'_, Arc<tasks::AppState>>)
     Ok(json!({"ok": true, "proxy": found}))
 }
 
-/// 选目录：桌面用系统文件夹选择器；移动端没有这个概念（Android 是 SAF），
-/// 直接返回默认下载目录，前端据此提示即可。
+/// 用系统文件夹选择器选输出目录。
 #[tauri::command]
 async fn cmd_pick_folder(app: tauri::AppHandle,
                          st: State<'_, Arc<tasks::AppState>>) -> Result<Value, String> {
-    #[cfg(desktop)]
-    {
-        use tauri_plugin_dialog::DialogExt;
-        let picked = app.dialog().file().blocking_pick_folder();
-        return Ok(json!({
-            "ok": picked.is_some(),
-            "path": picked.map(|p| p.to_string()).unwrap_or_default()
-        }));
-    }
-    #[cfg(mobile)]
-    {
-        let _ = app;
-        Ok(json!({
-            "ok": true,
-            "path": st.default_out.lock().unwrap().to_string_lossy().to_string(),
-            "note": "手机端固定保存到应用私有目录，不需要选择"
-        }))
-    }
+    let _ = st;
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().blocking_pick_folder();
+    Ok(json!({
+        "ok": picked.is_some(),
+        "path": picked.map(|p| p.to_string()).unwrap_or_default()
+    }))
 }
 
 #[cfg(test)]

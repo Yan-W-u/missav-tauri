@@ -142,13 +142,6 @@ async fn route(srv: &Arc<ApiServer>, req: Request) -> (u16, String, Vec<u8>) {
     if req.path == "/player" || req.path == "/player.html" {
         return file_resp(&srv.ui_dir.join("player.html"), "text/html; charset=utf-8");
     }
-    if req.path == "/manifest.webmanifest" {
-        return file_resp(&srv.ui_dir.join("manifest.webmanifest"),
-                         "application/manifest+json; charset=utf-8");
-    }
-    if req.path == "/sw.js" {
-        return file_resp(&srv.ui_dir.join("sw.js"), "application/javascript; charset=utf-8");
-    }
     if let Some(rest) = req.path.strip_prefix("/static/") {
         let p = srv.ui_dir.join(rest);
         let ct = match p.extension().and_then(|s| s.to_str()) {
@@ -333,15 +326,6 @@ async fn route(srv: &Arc<ApiServer>, req: Request) -> (u16, String, Vec<u8>) {
             let mut v: Vec<Task> = g.values().cloned().collect();
             v.sort_by(|a, b| b.created.partial_cmp(&a.created).unwrap_or(std::cmp::Ordering::Equal));
             return json_resp(200, json!({"ok": true, "tasks": v}));
-        }
-        "/api/lan" => {
-            let ips = lan_ips();
-            let port = srv.port;
-            let urls: Vec<String> = ips.iter().map(|ip| format!("http://{ip}:{port}/")).collect();
-            return json_resp(200, json!({
-                "ok": true, "enabled": true, "ips": ips, "port": port,
-                "urls": urls, "qr": "", "fw_rule": true, "fw_admin": false,
-            }));
         }
         "/api/history" => {
             srv.state.prune_missing();
@@ -835,22 +819,6 @@ pub async fn check_cdn_pub(proxy: Option<String>) -> bool {
     };
     f.probe("https://fourhoi.com/ssis-001/cover-t.jpg", None).await
         .map(|(c, _)| (200..400).contains(&c)).unwrap_or(false)
-}
-
-pub fn lan_ips() -> Vec<String> {
-    let mut out = Vec::new();
-    // 用 UDP 连接选出默认出口网卡（不会真发包）
-    if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0") {
-        if s.connect("223.5.5.5:53").is_ok() {
-            if let Ok(addr) = s.local_addr() {
-                let ip = addr.ip().to_string();
-                if !ip.starts_with("127.") {
-                    out.push(ip);
-                }
-            }
-        }
-    }
-    out
 }
 
 fn list_drives() -> Vec<Value> {

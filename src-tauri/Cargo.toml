@@ -8,7 +8,7 @@ rust-version = "1.77"
 
 [lib]
 name = "missav_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -36,22 +36,10 @@ percent-encoding = "2"
 dirs = "5"
 walkdir = "2"
 chrono = "0.4"
-
-# TLS 后端按平台分开：
-# 桌面用 native-tls（Windows 走 schannel，和系统 curl 同一条路径）；
-# Android 没有 openssl，用 rustls。
-[target.'cfg(not(target_os = "android"))'.dependencies]
+# 走 Windows SChannel（与系统 curl 同一条 TLS 路径）
 reqwest = { version = "0.12", default-features = false, features = [
-  "native-tls", "stream", "json", "gzip", "brotli", "deflate", "socks",
+  "native-tls", "stream", "json", "gzip", "brotli", "deflate",
 ] }
-
-[target.'cfg(target_os = "android")'.dependencies]
-reqwest = { version = "0.12", default-features = false, features = [
-  "rustls-tls-native-roots", "stream", "json", "gzip", "brotli", "deflate",
-] }
-# 读 Android 系统代理设置（Settings.Global.http_proxy）需要走 JNI
-jni = "0.21"
-ndk-context = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
