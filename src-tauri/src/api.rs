@@ -877,9 +877,7 @@ pub async fn stream_url_pub(state: &Arc<AppState>, target: &str, referer: &str)
         return json!({"ok": false, "error": "缺少 url"});
     }
     let ref_s = if referer.is_empty() { fetch::SITE_REFERER } else { referer };
-    // 移动端没有本地 HTTP 服务，直接把 m3u8 内容取回来交给前端不合适
-    // （还需改写分片地址）。这里返回解析后的 m3u8 地址，前端可用它
-    // 直接喂给原生播放器（Android 的 ExoPlayer 支持 HLS）。
+    // 返回解析后的 m3u8 地址，供「导入链接」功能检查可用性。
     let proxy = state.proxy.lock().unwrap().clone();
     let f = match Fetcher::new(proxy, 45, 3) {
         Ok(f) => f,
